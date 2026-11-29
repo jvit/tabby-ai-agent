@@ -21,6 +21,14 @@ import {
   StoredSession,
   StoredSessionSummary,
 } from "../lib/session_store";
+import {
+  addUsage,
+  emptySessionUsage,
+  formatCost,
+  formatTokens,
+  SessionUsage,
+  summarizeUsage,
+} from "../lib/pricing";
 import { Tool, ToolExecutionState } from "../lib/tool_types";
 import { RunShellCommandTool } from "../lib/run_shell_command.tool";
 import { CancelCommandTool } from "../lib/cancel_command.tool";
@@ -99,6 +107,7 @@ export class AIPanelComponent implements OnInit, OnDestroy {
   toolCalls: ToolCallViewModel[] = [];
   sending = false;
   lastError: string | null = null;
+  sessionUsage = emptySessionUsage();
 
   private chatSession: LLMChatSession | null = null;
   private currentAbortController: AbortController | null = null;
@@ -148,6 +157,8 @@ export class AIPanelComponent implements OnInit, OnDestroy {
     this.config.store.aiAgent.additionalSystemPrompt ??= "";
     this.config.store.aiAgent.hideTerminalOutput ??= false;
     this.config.store.aiAgent.historyLimit ??= 5;
+    this.config.store.aiAgent.showTokenUsage ??= true;
+    this.config.store.aiAgent.includeUsageInStream ??= true;
     this.migrateForceReadHotkey();
     this.initializeSession();
     document.addEventListener("click", this.handleDocumentClick, true);
@@ -228,6 +239,10 @@ export class AIPanelComponent implements OnInit, OnDestroy {
         },
         onPushHistory: async (message) => {
           this.commitHistoryMessage(message);
+          this.persistActiveSession();
+        },
+        onUsage: (usage) => {
+          this.sessionUsage = addUsage(this.sessionUsage, usage);
           this.persistActiveSession();
         },
         onToolCall: async (toolCallId, toolName, args) => {
@@ -417,6 +432,7 @@ export class AIPanelComponent implements OnInit, OnDestroy {
     this.messages = [];
     this.toolCalls = [];
     this.lastError = null;
+    this.sessionUsage = emptySessionUsage();
     this.clearStreamingDrafts();
     this.cancelPendingApprovals();
     this.cancelPendingUserInputs();
@@ -561,6 +577,7 @@ export class AIPanelComponent implements OnInit, OnDestroy {
     this.sessionStore.saveActive(
       this.getConversationalHistory(),
       this.getHistoryLimit(),
+      this.getPersistedUsage(),
     );
   }
 
@@ -571,7 +588,16 @@ export class AIPanelComponent implements OnInit, OnDestroy {
     this.sessionStore.archiveActive(
       this.getConversationalHistory(),
       this.getHistoryLimit(),
+      this.getPersistedUsage(),
     );
+  }
+
+  /** Usage to persist, or undefined when nothing was tracked (or disabled). */
+  private getPersistedUsage(): typeof this.sessionUsage | undefined {
+    if (!this.showTokenUsage || this.sessionUsage.totalTokens === 0) {
+      return undefined;
+    }
+    return this.sessionUsage;
   }
 
   /** Conversation history without the injected system prompt. */
@@ -699,6 +725,9 @@ export class AIPanelComponent implements OnInit, OnDestroy {
     const merged = [...this.getConversationalHistory(), ...source];
     this.chatSession.setHistory(merged);
     this.hydrateMessages(merged);
+    this.sessionUsage = session.usage
+      ? { ...session.usage }
+      : emptySessionUsage();
     // The restored content is written to disk only once the user sends a new
     // message (debounced auto-save), so restoring into an empty chat does not
     // immediately spawn another saved session.
@@ -873,6 +902,7 @@ export class AIPanelComponent implements OnInit, OnDestroy {
       this.getModel(),
       this.getAdditionalRequestParameters(),
       this.initialHistory,
+      this.includeUsageInStream,
     );
     this.initialHistory = undefined;
   }
@@ -1125,6 +1155,34 @@ export class AIPanelComponent implements OnInit, OnDestroy {
 
   get hideTerminalOutput(): boolean {
     return !!this.config.store.aiAgent?.hideTerminalOutput;
+  }
+
+  get showTokenUsage(): boolean {
+    return this.config.store.aiAgent?.showTokenUsage !== false;
+  }
+
+  private get includeUsageInStream(): boolean {
+    return this.config.store.aiAgent?.includeUsageInStream !== false;
+  }
+
+  get usageSummary(): string {
+    return summarizeUsage(this.sessionUsage);
+  }
+
+  formatTokens(count: number): string {
+    return formatTokens(count);
+  }
+
+  formatCost(amount: number): string {
+    return formatCost(amount, this.sessionUsage.currency);
+  }
+
+  /** Formats a persisted session's usage for the history list/viewer. */
+  formatSessionUsage(usage?: SessionUsage): string {
+    if (!usage || usage.totalTokens === 0) {
+      return "";
+    }
+    return summarizeUsage(usage);
   }
 
   private getNumericToolArg(args: any, key: string): string | null {

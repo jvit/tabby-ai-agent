@@ -1,6 +1,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { LLMHistoryItem } from "./llm_chat_session";
+import { SessionUsage } from "./pricing";
 
 /** Metadata describing a persisted chat session. */
 export interface StoredSessionSummary {
@@ -9,6 +10,7 @@ export interface StoredSessionSummary {
   createdAt: string;
   updatedAt: string;
   messageCount: number;
+  usage?: SessionUsage;
 }
 
 /** A fully persisted chat session including its message history. */
@@ -58,7 +60,11 @@ export class SessionStore {
   }
 
   /** Persists the current working session (fixed id, overwritten each time). */
-  saveActive(messages: LLMHistoryItem[], limit: number): void {
+  saveActive(
+    messages: LLMHistoryItem[],
+    limit: number,
+    usage?: SessionUsage,
+  ): void {
     if (!this.dir) {
       return;
     }
@@ -71,6 +77,7 @@ export class SessionStore {
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
       messageCount: countMessages(messages),
+      ...(usage ? { usage } : {}),
       messages,
     };
 
@@ -87,7 +94,11 @@ export class SessionStore {
    * Copies the active session into the archive under a fresh id, then clears
    * it from the working area. Called when the user clears the chat.
    */
-  archiveActive(messages: LLMHistoryItem[], limit: number): void {
+  archiveActive(
+    messages: LLMHistoryItem[],
+    limit: number,
+    usage?: SessionUsage,
+  ): void {
     if (!this.dir) {
       return;
     }
@@ -106,6 +117,7 @@ export class SessionStore {
       createdAt: now,
       updatedAt: now,
       messageCount: countMessages(messages),
+      ...(usage ? { usage } : {}),
       messages,
     };
 
@@ -141,6 +153,7 @@ export class SessionStore {
         createdAt: active.createdAt,
         updatedAt: active.updatedAt,
         messageCount: active.messageCount,
+        usage: active.usage,
       });
     }
 
@@ -163,6 +176,7 @@ export class SessionStore {
           createdAt: session.createdAt,
           updatedAt: session.updatedAt,
           messageCount: session.messageCount,
+          usage: session.usage,
         });
       }
     }

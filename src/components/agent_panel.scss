@@ -351,6 +351,63 @@
             background: rgba(255, 193, 7, 0.1);
         }
     }
+
+    .usage-pill {
+        position: relative;
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        padding: 3px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--theme-border);
+        background: rgba(var(--theme-primary-rgb), 0.08);
+        color: var(--theme-primary);
+        font-size: 11px;
+        font-weight: 600;
+        line-height: 1.2;
+        white-space: nowrap;
+        cursor: default;
+
+        .usage-tooltip {
+            display: none;
+            position: absolute;
+            top: calc(100% + 6px);
+            left: 0;
+            z-index: 300;
+            flex-direction: column;
+            gap: 4px;
+            padding: 8px 10px;
+            border-radius: 8px;
+            border: 1px solid var(--theme-border);
+            background: var(--theme-bg-more);
+            color: var(--theme-fg);
+            font-size: 11px;
+            font-weight: 400;
+            line-height: 1.5;
+            width: max-content;
+            max-width: 320px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.08);
+            pointer-events: none;
+        }
+
+        &:hover .usage-tooltip {
+            display: flex;
+        }
+
+        .usage-tooltip-row {
+            display: flex;
+            gap: 6px;
+
+            strong {
+                flex: none;
+                font-weight: 700;
+            }
+
+            span {
+                overflow-wrap: anywhere;
+            }
+        }
+    }
 }
 
 .messages,

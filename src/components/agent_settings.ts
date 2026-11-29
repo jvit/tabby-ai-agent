@@ -112,6 +112,16 @@ export class AIAgentSettingsComponent implements OnInit {
     await this.config.save();
   }
 
+  async saveShowTokenUsage(value: boolean): Promise<void> {
+    this.config.store.aiAgent.showTokenUsage = value;
+    await this.config.save();
+  }
+
+  async saveIncludeUsageInStream(value: boolean): Promise<void> {
+    this.config.store.aiAgent.includeUsageInStream = value;
+    await this.config.save();
+  }
+
   async saveHistoryLimit(value: number): Promise<void> {
     const parsed = Number(value);
     const clamped = Number.isFinite(parsed)
@@ -135,6 +145,8 @@ export class AIAgentSettingsComponent implements OnInit {
     this.config.store.aiAgent.panelSizePercent ??= 40;
     this.config.store.aiAgent.hideTerminalOutput ??= false;
     this.config.store.aiAgent.historyLimit ??= 5;
+    this.config.store.aiAgent.showTokenUsage ??= true;
+    this.config.store.aiAgent.includeUsageInStream ??= true;
   }
 
   private normalizeEndpoint(value: string): string {

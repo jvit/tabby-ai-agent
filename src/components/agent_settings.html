@@ -267,6 +267,38 @@
     </div>
 
     <div class="input-wrap">
+      <label class="toggle-card">
+        <input
+          type="checkbox"
+          [ngModel]="config.store.aiAgent.showTokenUsage"
+          (ngModelChange)="saveShowTokenUsage($event)"
+        />
+        <span class="toggle-copy">
+          <span class="toggle-title">Show token usage and cost</span>
+          <span class="toggle-description">
+            Display a badge with the session token count and cost when the endpoint reports them.
+          </span>
+        </span>
+      </label>
+    </div>
+
+    <div class="input-wrap">
+      <label class="toggle-card">
+        <input
+          type="checkbox"
+          [ngModel]="config.store.aiAgent.includeUsageInStream"
+          (ngModelChange)="saveIncludeUsageInStream($event)"
+        />
+        <span class="toggle-copy">
+          <span class="toggle-title">Request usage from the endpoint</span>
+          <span class="toggle-description">
+            Send stream_options.include_usage so the endpoint returns token counts and cost. Disable if your endpoint rejects these parameters.
+          </span>
+        </span>
+      </label>
+    </div>
+
+    <div class="input-wrap">
       <label class="input-label" for="ai-agent-history-limit">
         Saved sessions to keep
       </label>

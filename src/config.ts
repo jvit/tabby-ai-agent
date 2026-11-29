@@ -15,6 +15,8 @@ export interface AIAgentConfig {
   panelSizePercent: number;
   hideTerminalOutput: boolean;
   historyLimit: number;
+  showTokenUsage: boolean;
+  includeUsageInStream: boolean;
 }
 
 export class AIAgentConfigProvider extends ConfigProvider {
@@ -31,6 +33,8 @@ export class AIAgentConfigProvider extends ConfigProvider {
       panelSizePercent: 40,
       hideTerminalOutput: false,
       historyLimit: 5,
+      showTokenUsage: true,
+      includeUsageInStream: true,
     },
     hotkeys: {
       "toggle-ai-agent-panel": ["Ctrl-Alt-A"],

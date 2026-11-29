@@ -26,6 +26,34 @@
         </div>
       </div>
     </span>
+    <span class="usage-pill" *ngIf="showTokenUsage">
+      {{ usageSummary }}
+      <div class="usage-tooltip">
+        <div class="usage-tooltip-row">
+          <strong>Prompt:</strong>
+          <span>{{ formatTokens(sessionUsage.promptTokens) }} tokens</span>
+        </div>
+        <div class="usage-tooltip-row">
+          <strong>Completion:</strong>
+          <span>{{ formatTokens(sessionUsage.completionTokens) }} tokens</span>
+        </div>
+        <div class="usage-tooltip-row">
+          <strong>Cached:</strong>
+          <span>{{ formatTokens(sessionUsage.cachedTokens) }} tokens</span>
+        </div>
+        <div class="usage-tooltip-row">
+          <strong>Total:</strong>
+          <span>{{ formatTokens(sessionUsage.totalTokens) }} tokens</span>
+        </div>
+        <div class="usage-tooltip-row">
+          <strong>Cost:</strong>
+          <span *ngIf="sessionUsage.hasCost">
+            {{ formatCost(sessionUsage.totalCost) }}
+          </span>
+          <span *ngIf="!sessionUsage.hasCost">not reported</span>
+        </div>
+      </div>
+    </span>
     <div class="header-actions">
       <label class="tip">
         <button class="btn btn-link btn-sm icon-btn" type="button" (click)="clearChat()">
@@ -66,6 +94,9 @@
             <span class="history-item-meta">
               {{ formatSessionDate(session.updatedAt) }} ·
               {{ session.messageCount }} messages
+              <ng-container *ngIf="formatSessionUsage(session.usage)">
+                · {{ formatSessionUsage(session.usage) }}
+              </ng-container>
             </span>
           </button>
         </div>
@@ -153,6 +184,9 @@
         <div class="history-viewer-meta" *ngIf="historyViewerSession">
           {{ formatSessionDate(historyViewerSession.updatedAt) }} ·
           {{ historyViewerSession.messageCount }} messages
+          <ng-container *ngIf="formatSessionUsage(historyViewerSession.usage)">
+            · {{ formatSessionUsage(historyViewerSession.usage) }}
+          </ng-container>
         </div>
         <button
           class="btn btn-link btn-sm history-viewer-close"
