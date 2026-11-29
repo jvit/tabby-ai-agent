@@ -400,6 +400,11 @@ export class AIPanelComponent implements OnInit, OnDestroy {
       return;
     }
 
+    if (!this.draftPrompt) {
+      textarea.style.height = "";
+      return;
+    }
+
     textarea.style.height = "auto";
     textarea.style.height = `${Math.min(textarea.scrollHeight, 120)}px`;
   }

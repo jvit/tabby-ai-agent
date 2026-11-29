@@ -32,6 +32,9 @@ import { AIAgentSettingsComponent } from "./components/agent_settings";
 // Pipes
 import { AIMarkdownPipe } from "./pipes/ai_markdown.pipe";
 
+// Directives
+import { StreamAppearDirective } from "./directives/stream_appear.directive";
+
 /** @hidden */
 @NgModule({
   imports: [
@@ -59,7 +62,12 @@ import { AIMarkdownPipe } from "./pipes/ai_markdown.pipe";
     AIAgentPanelService,
     TerminalContextService,
   ],
-  declarations: [AIPanelComponent, AIAgentSettingsComponent, AIMarkdownPipe],
+  declarations: [
+    AIPanelComponent,
+    AIAgentSettingsComponent,
+    AIMarkdownPipe,
+    StreamAppearDirective,
+  ],
   exports: [AIPanelComponent],
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class

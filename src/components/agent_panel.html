@@ -4,24 +4,50 @@
   (mousedown)="$event.stopPropagation()"
   (keydown)="handleContainerKeydown($event)"
 >
-  <div class="header">
+  <div class="context-bar">
     <div class="title">
       <i class="fas fa-robot me-2"></i>
       <span>AI Agent</span>
     </div>
-    <div class="header-actions ms-auto">
-      <button class="btn btn-link btn-sm" type="button" (click)="clearChat()">
-        Clear <span class="kbd-hint">{{ getHotkeyLabel('clear-ai-agent-chat') }}</span>
-      </button>
-      <div class="history-menu" #historyMenu *ngIf="historyAvailable">
-        <button
-          class="btn btn-link btn-sm"
-          type="button"
-          [class.active]="historyOpen"
-          (click)="toggleHistory()"
-        >
-          History
+    <span
+      class="endpoint-pill"
+      [class.ready]="endpointConfigured"
+      [class.missing]="!endpointConfigured"
+    >
+      {{ endpointConfigured ? "Endpoint ready" : "Endpoint missing" }}
+      <div class="endpoint-tooltip">
+        <div class="endpoint-tooltip-row">
+          <strong>Base URL:</strong>
+          <span>{{ config.store.aiAgent.llmEndpoint || "not configured" }}</span>
+        </div>
+        <div class="endpoint-tooltip-row">
+          <strong>Model:</strong>
+          <span>{{ config.store.aiAgent.model || "default" }}</span>
+        </div>
+      </div>
+    </span>
+    <div class="header-actions">
+      <label class="tip">
+        <button class="btn btn-link btn-sm icon-btn" type="button" (click)="clearChat()">
+          <i class="fas fa-eraser"></i>
         </button>
+        <span class="tip-text">
+          Clear
+          <span class="tip-kbd">{{ getHotkeyLabel('clear-ai-agent-chat') }}</span>
+        </span>
+      </label>
+      <div class="history-menu" #historyMenu *ngIf="historyAvailable">
+        <label class="tip">
+          <button
+            class="btn btn-link btn-sm icon-btn"
+            type="button"
+            [class.active]="historyOpen"
+            (click)="toggleHistory()"
+          >
+            <i class="fas fa-history"></i>
+          </button>
+          <span class="tip-text">History</span>
+        </label>
         <div class="history-dropdown" *ngIf="historyOpen">
           <div class="history-empty" *ngIf="!historySessions.length">
             No saved sessions
@@ -44,24 +70,13 @@
           </button>
         </div>
       </div>
-      <button class="btn btn-link btn-sm" type="button" (click)="closed.emit()">
-        Close
-      </button>
+      <label class="tip">
+        <button class="btn btn-link btn-sm icon-btn" type="button" (click)="closed.emit()">
+          <i class="fas fa-times"></i>
+        </button>
+        <span class="tip-text">Close</span>
+      </label>
     </div>
-  </div>
-
-  <div class="context-bar">
-    <span
-      class="endpoint-pill"
-      [class.ready]="endpointConfigured"
-      [class.missing]="!endpointConfigured"
-    >
-      {{ endpointConfigured ? "Endpoint ready" : "Endpoint missing" }}
-    </span>
-    <span class="endpoint-text text-muted">
-      {{ endpointConfigured ? config.store.aiAgent.llmEndpoint : "Configure
-      aiAgent.llmEndpoint in plugin settings." }}
-    </span>
   </div>
 
   <div #messagesContainer class="messages" (scroll)="onMessagesScroll()">
