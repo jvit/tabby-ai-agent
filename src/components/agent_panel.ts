@@ -8,7 +8,7 @@ import {
   ViewChild,
   ElementRef,
 } from "@angular/core";
-import { ConfigService } from "tabby-core";
+import { ConfigService, PlatformService } from "tabby-core";
 import { BaseTerminalTabComponent, Frontend } from "tabby-terminal";
 import { GetTerminalLinesTool } from "../lib/get_terminal_lines.tool";
 import {
@@ -16,6 +16,11 @@ import {
   LLMChatSession,
   LLMHistoryItem,
 } from "../lib/llm_chat_session";
+import {
+  SessionStore,
+  StoredSession,
+  StoredSessionSummary,
+} from "../lib/session_store";
 import { Tool, ToolExecutionState } from "../lib/tool_types";
 import { RunShellCommandTool } from "../lib/run_shell_command.tool";
 import { CancelCommandTool } from "../lib/cancel_command.tool";
@@ -66,6 +71,9 @@ interface ChatMessageViewModel {
   toolCallId?: string | null;
 }
 
+/** View model used to render a persisted session inside the viewer modal. */
+type HistoryMessageViewModel = ChatMessageViewModel;
+
 @Component({
   selector: "ai-agent-panel",
   templateUrl: "./agent_panel.html",
@@ -105,11 +113,29 @@ export class AIPanelComponent implements OnInit, OnDestroy {
     }
   >();
   private pendingUserInputs = new Map<string, PendingUserInputRequest>();
+  private sessionStore: SessionStore;
+  private initialHistory: LLMHistoryItem[] | undefined;
+
+  historyOpen = false;
+  historySessions: StoredSessionSummary[] = [];
+  historyViewerOpen = false;
+  historyViewerSession: StoredSession | null = null;
+  historyViewerMessages: HistoryMessageViewModel[] = [];
+  historyViewerToolCalls: ToolCallViewModel[] = [];
+  historyError: string | null = null;
+
+  @ViewChild("historyMessagesContainer")
+  historyMessagesContainer?: ElementRef<HTMLElement>;
+  @ViewChild("historyMenu")
+  historyMenu?: ElementRef<HTMLElement>;
 
   constructor(
     private config: ConfigService,
     private terminalContext: TerminalContextService,
-  ) {}
+    private platform: PlatformService,
+  ) {
+    this.sessionStore = new SessionStore(this.platform.getConfigPath());
+  }
 
   ngOnInit(): void {
     this.config.store.aiAgent ??= {};
@@ -121,11 +147,16 @@ export class AIPanelComponent implements OnInit, OnDestroy {
     this.config.store.aiAgent.additionalRequestParameters ??= {};
     this.config.store.aiAgent.additionalSystemPrompt ??= "";
     this.config.store.aiAgent.hideTerminalOutput ??= false;
+    this.config.store.aiAgent.historyLimit ??= 5;
     this.migrateForceReadHotkey();
     this.initializeSession();
+    document.addEventListener("click", this.handleDocumentClick, true);
+    document.addEventListener("keydown", this.handleDocumentKeydown, true);
   }
 
   ngOnDestroy(): void {
+    document.removeEventListener("click", this.handleDocumentClick, true);
+    document.removeEventListener("keydown", this.handleDocumentKeydown, true);
     this.currentAbortController?.abort();
     this.cancelPendingApprovals();
     this.cancelPendingUserInputs();
@@ -197,6 +228,7 @@ export class AIPanelComponent implements OnInit, OnDestroy {
         },
         onPushHistory: async (message) => {
           this.commitHistoryMessage(message);
+          this.persistActiveSession();
         },
         onToolCall: async (toolCallId, toolName, args) => {
           const needsApproval = toolName === "run_shell_command";
@@ -376,6 +408,7 @@ export class AIPanelComponent implements OnInit, OnDestroy {
     if (this.sending) {
       this.currentAbortController?.abort();
     }
+    this.archiveActiveSession();
     this.messages = [];
     this.toolCalls = [];
     this.lastError = null;
@@ -481,20 +514,287 @@ export class AIPanelComponent implements OnInit, OnDestroy {
     return toolCall.id;
   }
 
-  toggleMessageCollapsed(messageId: string): void {
-    this.messages = this.messages.map((message) =>
+  trackHistorySession(_index: number, session: StoredSessionSummary): string {
+    return session.id;
+  }
+
+  trackHistoryMessage(_index: number, message: HistoryMessageViewModel): string {
+    return message.id;
+  }
+
+  toggleMessageCollapsed(messageId: string, preview = false): void {
+    const toggle = (message: HistoryMessageViewModel) =>
       message.id === messageId
         ? { ...message, collapsed: !message.collapsed }
-        : message,
+        : message;
+
+    if (preview) {
+      this.historyViewerMessages = this.historyViewerMessages.map(toggle);
+      return;
+    }
+    this.messages = this.messages.map(toggle);
+  }
+
+  toggleToolCallOutputCollapsed(toolCallId: string, preview = false): void {
+    const toggle = (tc: ToolCallViewModel) =>
+      tc.id === toolCallId
+        ? { ...tc, outputCollapsed: !tc.outputCollapsed }
+        : tc;
+
+    if (preview) {
+      this.historyViewerToolCalls = this.historyViewerToolCalls.map(toggle);
+      return;
+    }
+    this.toolCalls = this.toolCalls.map(toggle);
+  }
+
+  /** Persists the working session after every committed history message. */
+  private persistActiveSession(): void {
+    if (!this.sessionStore.available || !this.chatSession) {
+      return;
+    }
+    this.sessionStore.saveActive(
+      this.getConversationalHistory(),
+      this.getHistoryLimit(),
     );
   }
 
-  toggleToolCallOutputCollapsed(toolCallId: string): void {
-    this.toolCalls = this.toolCalls.map((tc) =>
-      tc.id === toolCallId
-        ? { ...tc, outputCollapsed: !tc.outputCollapsed }
-        : tc,
+  private archiveActiveSession(): void {
+    if (!this.chatSession) {
+      return;
+    }
+    this.sessionStore.archiveActive(
+      this.getConversationalHistory(),
+      this.getHistoryLimit(),
     );
+  }
+
+  /** Conversation history without the injected system prompt. */
+  private getConversationalHistory(): LLMHistoryItem[] {
+    return (this.chatSession?.getHistory() ?? []).filter(
+      (message) => message.role !== "system",
+    );
+  }
+
+  private getHistoryLimit(): number {
+    const limit = this.config.store.aiAgent?.historyLimit;
+    return typeof limit === "number" && limit >= 1 ? Math.floor(limit) : 5;
+  }
+
+  get historyAvailable(): boolean {
+    return this.sessionStore.available;
+  }
+
+  /** True only when the working area actually holds the live session. */
+  get hasLiveSession(): boolean {
+    return this.messages.some(
+      (message) => message.role === "user" || message.role === "assistant",
+    );
+  }
+
+  get isViewingActiveSession(): boolean {
+    return this.historyViewerSession?.id === SessionStore.ACTIVE_ID;
+  }
+
+  isCurrentSession(sessionId: string): boolean {
+    return sessionId === SessionStore.ACTIVE_ID && this.hasLiveSession;
+  }
+
+  toggleHistory(): void {
+    this.historyOpen = !this.historyOpen;
+    if (this.historyOpen) {
+      this.refreshHistoryList();
+    }
+  }
+
+  /** Closes the history dropdown when clicking outside of it or pressing Escape. */
+  private handleDocumentClick = (event: MouseEvent): void => {
+    if (!this.historyOpen) {
+      return;
+    }
+    const target = event.target as Node | null;
+    const menu = this.historyMenu?.nativeElement;
+    if (menu && target && menu.contains(target)) {
+      return;
+    }
+    this.historyOpen = false;
+  };
+
+  private handleDocumentKeydown = (event: KeyboardEvent): void => {
+    if (event.key === "Escape" && this.historyOpen) {
+      this.historyOpen = false;
+    }
+  };
+
+  private refreshHistoryList(): void {
+    this.historySessions = this.sessionStore.listArchive();
+  }
+
+  formatSessionDate(iso: string): string {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) {
+      return iso;
+    }
+    return date.toLocaleString();
+  }
+
+  openHistorySession(id: string): void {
+    const session = this.sessionStore.readArchive(id);
+    if (!session) {
+      this.historyError = "This session is no longer available.";
+      this.refreshHistoryList();
+      return;
+    }
+
+    this.historyError = null;
+    this.historyViewerSession = session;
+    const view = this.buildHistoryView(session.messages);
+    this.historyViewerMessages = view.messages;
+    this.historyViewerToolCalls = view.toolCalls;
+    this.historyViewerOpen = true;
+    this.historyOpen = false;
+    setTimeout(() => {
+      const container = this.historyMessagesContainer?.nativeElement;
+      if (container) {
+        container.scrollTop = container.scrollHeight;
+      }
+    }, 0);
+  }
+
+  closeHistoryViewer(): void {
+    this.historyViewerOpen = false;
+    this.historyViewerSession = null;
+    this.historyViewerMessages = [];
+  }
+
+  deleteHistorySession(): void {
+    const session = this.historyViewerSession;
+    if (!session) {
+      return;
+    }
+    this.sessionStore.deleteArchive(session.id);
+    this.closeHistoryViewer();
+    this.refreshHistoryList();
+  }
+
+  /** Appends an archived session to the working area and continues there. */
+  restoreHistorySession(): void {
+    const session = this.historyViewerSession;
+    if (!session || !this.chatSession) {
+      return;
+    }
+
+    this.cancelPendingApprovals();
+    this.cancelPendingUserInputs();
+    this.clearStreamingDrafts();
+
+    const source = session.messages.filter(
+      (message) => message.role !== "system",
+    );
+    const merged = [...this.getConversationalHistory(), ...source];
+    this.chatSession.setHistory(merged);
+    this.hydrateMessages(merged);
+    // The restored content is written to disk only once the user sends a new
+    // message (debounced auto-save), so restoring into an empty chat does not
+    // immediately spawn another saved session.
+    this.closeHistoryViewer();
+    this.focusPrompt();
+    setTimeout(() => {
+      const container = this.messagesContainer?.nativeElement;
+      if (container) {
+        container.scrollTop = container.scrollHeight;
+      }
+    }, 0);
+  }
+
+  /** Rebuilds the rendered chat view models from a persisted history. */
+  private hydrateMessages(history: LLMHistoryItem[]): void {
+    const view = this.buildHistoryView(history);
+    this.messages = view.messages;
+    this.toolCalls = view.toolCalls;
+  }
+
+  /**
+   * Rebuilds render-ready chat messages and tool-call cards from a persisted
+   * history, so the history viewer mirrors the live chat layout.
+   */
+  private buildHistoryView(history: LLMHistoryItem[]): {
+    messages: ChatMessageViewModel[];
+    toolCalls: ToolCallViewModel[];
+  } {
+    const toolCalls: ToolCallViewModel[] = [];
+    const toolCallsById = new Map<
+      string,
+      { id: string; name: string; args: any; output: string | null }
+    >();
+
+    // First pass: collect assistant tool_calls and their metadata.
+    for (const message of history) {
+      if (message.role === "assistant" && message.tool_calls?.length) {
+        for (const call of message.tool_calls) {
+          const id = call.id || this.generateId("tool");
+          let args: any = {};
+          try {
+            args = call.function?.arguments
+              ? JSON.parse(call.function.arguments)
+              : {};
+          } catch {
+            args = {};
+          }
+          toolCallsById.set(id, {
+            id,
+            name: call.function?.name || "unknown",
+            args,
+            output: null,
+          });
+        }
+      }
+    }
+
+    // Second pass: attach tool outputs to their originating tool call.
+    for (const message of history) {
+      if (message.role === "tool" && message.tool_call_id) {
+        const entry = toolCallsById.get(message.tool_call_id);
+        if (entry) {
+          entry.output = this.historyContentToText(message.content);
+        }
+      }
+    }
+
+    for (const entry of toolCallsById.values()) {
+      toolCalls.push(
+        this.toToolCallViewModel(entry.id, entry.name, entry.args, {
+          status: "completed",
+          output: entry.output,
+          errorMessage: null,
+        }),
+      );
+    }
+
+    const messages: ChatMessageViewModel[] = [];
+    for (const message of history) {
+      if (message.role === "system" || message.role === "tool") {
+        continue;
+      }
+      const content = this.historyContentToText(message.content);
+      const toolCallIds =
+        message.role === "assistant" && message.tool_calls?.length
+          ? message.tool_calls.map((call) => call.id).filter(Boolean)
+          : undefined;
+      if (!content && !toolCallIds?.length) {
+        continue;
+      }
+      messages.push({
+        id: this.generateId(message.role),
+        role: message.role as ChatRole,
+        content,
+        streaming: false,
+        collapsed: message.role === "reasoning",
+        toolCallIds,
+      });
+    }
+
+    return { messages, toolCalls };
   }
 
   private migrateForceReadHotkey(): void {
@@ -530,13 +830,16 @@ export class AIPanelComponent implements OnInit, OnDestroy {
     }
   }
 
-  getToolCalls(toolCallIds?: string[]): ToolCallViewModel[] {
+  getToolCalls(
+    toolCallIds?: string[],
+    source: ToolCallViewModel[] = this.toolCalls,
+  ): ToolCallViewModel[] {
     if (!toolCallIds?.length) {
       return [];
     }
 
     return toolCallIds
-      .map((id) => this.toolCalls.find((toolCall) => toolCall.id === id))
+      .map((id) => source.find((toolCall) => toolCall.id === id))
       .filter((toolCall): toolCall is ToolCallViewModel => Boolean(toolCall));
   }
 
@@ -564,7 +867,9 @@ export class AIPanelComponent implements OnInit, OnDestroy {
       this.getApiToken(),
       this.getModel(),
       this.getAdditionalRequestParameters(),
+      this.initialHistory,
     );
+    this.initialHistory = undefined;
   }
 
   private getEndpoint(): string {

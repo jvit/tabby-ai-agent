@@ -14,6 +14,7 @@ export interface AIAgentConfig {
   panelPosition: PanelPosition;
   panelSizePercent: number;
   hideTerminalOutput: boolean;
+  historyLimit: number;
 }
 
 export class AIAgentConfigProvider extends ConfigProvider {
@@ -29,6 +30,7 @@ export class AIAgentConfigProvider extends ConfigProvider {
       panelPosition: "right" as PanelPosition,
       panelSizePercent: 40,
       hideTerminalOutput: false,
+      historyLimit: 5,
     },
     hotkeys: {
       "toggle-ai-agent-panel": ["Ctrl-Alt-A"],

@@ -441,6 +441,12 @@ export class LLMChatSession {
     return structuredClone(this.history);
   }
 
+  /** Replaces the conversation history in place, keeping the system prompt. */
+  setHistory(items: LLMHistoryItem[]): void {
+    const system = this.history.filter((h) => h.role === "system");
+    this.history = [...system, ...items];
+  }
+
   private throwIfAborted(signal?: AbortSignal): void {
     if (signal?.aborted) {
       throw new DOMException("Operation was aborted.", "AbortError");

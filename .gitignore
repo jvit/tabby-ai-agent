@@ -2,4 +2,6 @@ node_modules/
 dist/
 build/
 .npm-cache/
-package-lock.json
+package-lock.json/
+AGENTS.md
+

@@ -265,6 +265,29 @@
         </span>
       </label>
     </div>
+
+    <div class="input-wrap">
+      <label class="input-label" for="ai-agent-history-limit">
+        Saved sessions to keep
+      </label>
+      <input
+        id="ai-agent-history-limit"
+        class="form-control"
+        type="number"
+        min="1"
+        max="50"
+        step="1"
+        [ngModel]="historyLimit"
+        (ngModelChange)="saveHistoryLimit($event)"
+      />
+      <div class="help-panel">
+        <div class="help-title">History retention</div>
+        <div>
+          The most recent sessions are kept on disk. When the limit is reached,
+          the oldest saved session is removed automatically. Default is 5.
+        </div>
+      </div>
+    </div>
   </section>
 
   <section class="settings-card">

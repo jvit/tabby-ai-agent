@@ -17,6 +17,7 @@ export class AIAgentSettingsComponent implements OnInit {
   additionalRequestParametersError: string | null = null;
   panelPosition: PanelPosition = "right";
   panelSizePercent = 40;
+  historyLimit = 5;
   endpointCheckpointStatus:
     | "idle"
     | "checking"
@@ -37,6 +38,7 @@ export class AIAgentSettingsComponent implements OnInit {
       this.config.store.aiAgent.additionalRequestParametersText;
     this.panelPosition = this.config.store.aiAgent.panelPosition ?? "right";
     this.panelSizePercent = this.config.store.aiAgent.panelSizePercent ?? 40;
+    this.historyLimit = this.config.store.aiAgent.historyLimit ?? 5;
   }
 
   async saveLLMEndpoint(value: string): Promise<void> {
@@ -110,6 +112,16 @@ export class AIAgentSettingsComponent implements OnInit {
     await this.config.save();
   }
 
+  async saveHistoryLimit(value: number): Promise<void> {
+    const parsed = Number(value);
+    const clamped = Number.isFinite(parsed)
+      ? Math.max(1, Math.min(50, Math.round(parsed)))
+      : 5;
+    this.historyLimit = clamped;
+    this.config.store.aiAgent.historyLimit = clamped;
+    await this.config.save();
+  }
+
   private ensureConfigDefaults(): void {
     this.config.store.aiAgent ??= {};
     this.config.store.aiAgent.llmEndpoint ??= "";
@@ -122,6 +134,7 @@ export class AIAgentSettingsComponent implements OnInit {
     this.config.store.aiAgent.panelPosition ??= "right";
     this.config.store.aiAgent.panelSizePercent ??= 40;
     this.config.store.aiAgent.hideTerminalOutput ??= false;
+    this.config.store.aiAgent.historyLimit ??= 5;
   }
 
   private normalizeEndpoint(value: string): string {
