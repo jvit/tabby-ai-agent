@@ -8,7 +8,7 @@ import {
   ViewChild,
   ElementRef,
 } from "@angular/core";
-import { ConfigService, PlatformService } from "tabby-core";
+import { ConfigService, NotificationsService, PlatformService } from "tabby-core";
 import { BaseTerminalTabComponent, Frontend } from "tabby-terminal";
 import { GetTerminalLinesTool } from "../lib/get_terminal_lines.tool";
 import {
@@ -142,6 +142,7 @@ export class AIPanelComponent implements OnInit, OnDestroy {
     private config: ConfigService,
     private terminalContext: TerminalContextService,
     private platform: PlatformService,
+    private notifications: NotificationsService,
   ) {
     this.sessionStore = new SessionStore(this.platform.getConfigPath());
   }
@@ -438,6 +439,20 @@ export class AIPanelComponent implements OnInit, OnDestroy {
     this.cancelPendingUserInputs();
     this.initializeSession();
   }
+
+  copyMessage(message: ChatMessageViewModel): void {
+    const text = message?.content;
+    if (!text) {
+      return;
+    }
+    try {
+      this.platform.setClipboard({ text });
+      this.notifications.notice("Copied to clipboard");
+    } catch {
+      this.notifications.error("Failed to copy to clipboard");
+    }
+  }
+
 
   approveToolCall(toolCallId: string): void {
     const approval = this.pendingToolApprovals.get(toolCallId);

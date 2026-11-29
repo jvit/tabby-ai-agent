@@ -237,6 +237,15 @@
       <span class="message-avatar" *ngIf="message.role === 'user' || message.role === 'assistant'">
         <i class="fas fa-user" *ngIf="message.role === 'user'"></i>
         <i class="fas fa-robot" *ngIf="message.role === 'assistant'"></i>
+        <button
+          class="message-copy-btn"
+          type="button"
+          title="Copy"
+          *ngIf="message.content"
+          (click)="copyMessage(message)"
+        >
+          <i class="fas fa-copy"></i>
+        </button>
       </span>
       <div class="message-bubble">
       <div class="message-header" *ngIf="message.role === 'reasoning' || message.role === 'tool' || message.streaming">
