@@ -54,6 +54,17 @@
         </div>
       </div>
     </span>
+    <span
+      class="command-pill"
+      [class.visible]="commandActive"
+      [attr.data-state]="commandState"
+    >
+      <span class="command-pill-dot"></span>
+      <span class="command-pill-text">{{ commandStateLabel }}</span>
+      <span class="command-pill-hint" *ngIf="!commandHasIntegration">
+        heuristics (no exit code)
+      </span>
+    </span>
     <div class="header-actions">
       <label class="tip">
         <button class="btn btn-link btn-sm icon-btn" type="button" (click)="clearChat()">
@@ -299,6 +310,7 @@
             [class.awaiting-terminal-input]="toolCall.status === 'awaiting_terminal_input'"
             [class.executing]="toolCall.status === 'executing'"
             [class.blocked]="toolCall.status === 'blocked'"
+            [class.still-running]="toolCall.status === 'still_running'"
             [class.completed]="toolCall.status === 'completed'"
             [class.error]="toolCall.status === 'error'"
           >
@@ -311,16 +323,13 @@
             >
             <div
               class="tool-call-meta"
-              *ngIf="toolCall.riskLevel || toolCall.estimatedRunTime || toolCall.explanation"
+              *ngIf="toolCall.riskLevel || toolCall.explanation"
             >
               <div
                 class="risk-badge"
                 [attr.data-risk]="toolCall.riskLevel || 'unknown'"
               >
                 Risk: {{ toolCall.riskLevel || "unknown" }}
-              </div>
-              <div class="tool-explanation" *ngIf="toolCall.estimatedRunTime">
-                Estimated runtime: {{ toolCall.estimatedRunTime }}
               </div>
               <div class="tool-explanation" *ngIf="toolCall.explanation">
                 {{ toolCall.explanation }}

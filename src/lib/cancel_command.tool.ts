@@ -1,8 +1,12 @@
 import { BaseTerminalTabComponent } from "tabby-terminal";
+import { CommandMonitorService } from "../services/command_monitor.service";
 import { Tool, ToolArgDefinition } from "./tool_types";
 
 export class CancelCommandTool implements Tool {
-  constructor(private terminal: BaseTerminalTabComponent<any>) {}
+  constructor(
+    private terminal: BaseTerminalTabComponent<any>,
+    private commandMonitor: CommandMonitorService,
+  ) {}
 
   name(): string {
     return "cancel_command";
@@ -21,6 +25,8 @@ export class CancelCommandTool implements Tool {
       throw new Error("Terminal frontend is not ready.");
     }
 
+    // Release any pending wait loop so the agent is not left blocked.
+    this.commandMonitor.cancel(this.terminal.frontend);
     this.terminal.sendInput("\x03");
     return "Sent Ctrl-C to the active terminal.";
   }

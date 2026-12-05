@@ -410,6 +410,102 @@
     }
 }
 
+.command-pill {
+    position: relative;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    border-radius: 999px;
+    border: 1px solid var(--theme-border);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--theme-fg-more, #93a1b1);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: default;
+
+    // Collapsed state: keeps the node in the DOM so neighbours can animate.
+    max-width: 0;
+    margin-left: -10px;
+    padding-left: 0;
+    padding-right: 0;
+    border-width: 0;
+    opacity: 0;
+    overflow: hidden;
+    transform: translateX(-6px);
+    transition:
+        max-width 0.28s ease,
+        margin-left 0.28s ease,
+        padding-left 0.28s ease,
+        padding-right 0.28s ease,
+        border-width 0.28s ease,
+        opacity 0.24s ease,
+        transform 0.28s ease;
+
+    &.visible {
+        max-width: 320px;
+        margin-left: 0;
+        padding-left: 8px;
+        padding-right: 8px;
+        border-width: 1px;
+        opacity: 1;
+        transform: translateX(0);
+    }
+
+    .command-pill-dot {
+        flex: none;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #3b82f6;
+        animation: command-pill-pulse 1.2s ease-in-out infinite;
+    }
+
+    .command-pill-text {
+        font-weight: 600;
+    }
+
+    .command-pill-hint {
+        font-weight: 400;
+        opacity: 0.6;
+    }
+
+    &[data-state="running"] .command-pill-dot {
+        background: #3b82f6;
+    }
+    &[data-state="still_running"] .command-pill-dot {
+        background: #f59e0b;
+        animation-duration: 2s;
+    }
+    &[data-state="awaiting_input"] .command-pill-dot {
+        background: #f97316;
+    }
+    &[data-state="alt_screen"] .command-pill-dot {
+        background: #8b5cf6;
+    }
+    &[data-state="daemon_ready"] .command-pill-dot {
+        background: #10b981;
+    }
+    &[data-state="context_changed"] .command-pill-dot {
+        background: #06b6d4;
+    }
+}
+
+@keyframes command-pill-pulse {
+    0%,
+    100% {
+        opacity: 1;
+        transform: scale(1);
+    }
+    50% {
+        opacity: 0.45;
+        transform: scale(0.8);
+    }
+}
+
 .messages,
 .history-viewer-messages {
     flex: 1;
@@ -428,9 +524,11 @@
             display: flex;
             flex-direction: column;
             align-items: center;
+            justify-content: space-between;
             gap: 6px;
             width: 16px;
             margin-top: 0;
+            align-self: stretch;
             flex: none;
 
             i {
@@ -750,6 +848,10 @@
 
             &.blocked {
                 border-color: rgba(255, 193, 7, 0.4);
+            }
+
+            &.still-running {
+                border-color: rgba(13, 110, 253, 0.45);
             }
 
             &.completed {

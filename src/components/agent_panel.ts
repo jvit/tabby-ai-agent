@@ -33,6 +33,8 @@ import { Tool, ToolExecutionState } from "../lib/tool_types";
 import { RunShellCommandTool } from "../lib/run_shell_command.tool";
 import { CancelCommandTool } from "../lib/cancel_command.tool";
 import { TerminalContextService } from "../services/terminal_context.service";
+import { CommandMonitorService } from "../services/command_monitor.service";
+import { CommandState } from "../lib/terminal_command_state_machine";
 import { AskUserTool } from "../lib/ask_user.tool";
 
 type ChatRole = "user" | "assistant" | "reasoning" | "tool";
@@ -42,6 +44,7 @@ type ToolCallStatus =
   | "awaiting_terminal_input"
   | "executing"
   | "blocked"
+  | "still_running"
   | "completed"
   | "error";
 
@@ -55,7 +58,6 @@ interface ToolCallViewModel {
   command: string | null;
   riskLevel: string | null;
   explanation: string | null;
-  estimatedRunTime: string | null;
   question: string | null;
   choices: string[];
   outputCollapsed?: boolean;
@@ -124,6 +126,12 @@ export class AIPanelComponent implements OnInit, OnDestroy {
   private pendingUserInputs = new Map<string, PendingUserInputRequest>();
   private sessionStore: SessionStore;
   private initialHistory: LLMHistoryItem[] | undefined;
+  private statusSubscription: { unsubscribe(): void } | null = null;
+
+  /** Live status of the running command, driven by the state machine. */
+  commandState: CommandState = "idle";
+  commandElapsedMs = 0;
+  commandHasIntegration = false;
 
   historyOpen = false;
   historySessions: StoredSessionSummary[] = [];
@@ -141,6 +149,7 @@ export class AIPanelComponent implements OnInit, OnDestroy {
   constructor(
     private config: ConfigService,
     private terminalContext: TerminalContextService,
+    private commandMonitor: CommandMonitorService,
     private platform: PlatformService,
     private notifications: NotificationsService,
   ) {
@@ -160,6 +169,7 @@ export class AIPanelComponent implements OnInit, OnDestroy {
     this.config.store.aiAgent.historyLimit ??= 5;
     this.config.store.aiAgent.showTokenUsage ??= true;
     this.config.store.aiAgent.includeUsageInStream ??= true;
+    this.config.store.aiAgent.injectShellIntegration ??= false;
     this.migrateForceReadHotkey();
     this.initializeSession();
     document.addEventListener("click", this.handleDocumentClick, true);
@@ -169,6 +179,8 @@ export class AIPanelComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     document.removeEventListener("click", this.handleDocumentClick, true);
     document.removeEventListener("keydown", this.handleDocumentKeydown, true);
+    this.statusSubscription?.unsubscribe();
+    this.statusSubscription = null;
     this.currentAbortController?.abort();
     this.cancelPendingApprovals();
     this.cancelPendingUserInputs();
@@ -177,6 +189,19 @@ export class AIPanelComponent implements OnInit, OnDestroy {
 
   get endpointConfigured(): boolean {
     return Boolean(this.getEndpoint());
+  }
+
+  /** True while a command is tracked as running (not idle/completed/cancelled). */
+  get commandActive(): boolean {
+    return (
+      this.commandState !== "idle" &&
+      this.commandState !== "completed" &&
+      this.commandState !== "cancelled"
+    );
+  }
+
+  get commandElapsedLabel(): string {
+    return `${Math.round(this.commandElapsedMs / 1000)}s`;
   }
 
   get canSend(): boolean {
@@ -304,7 +329,11 @@ export class AIPanelComponent implements OnInit, OnDestroy {
 
           this.upsertToolCall(
             this.toToolCallViewModel(toolCallId, toolName, args, {
-              status: output.includes("not allowed") ? "blocked" : "completed",
+              status: output.includes("not allowed")
+                ? "blocked"
+                : output.includes("Status: STILL_RUNNING")
+                ? "still_running"
+                : "completed",
               output,
               errorMessage: null,
             }),
@@ -360,6 +389,7 @@ export class AIPanelComponent implements OnInit, OnDestroy {
   forceReadNow(): void {
     if (this.frontend) {
       this.terminalContext.forceReadFor(this.frontend);
+      this.commandMonitor.forceRead(this.frontend);
     }
   }
 
@@ -901,13 +931,25 @@ export class AIPanelComponent implements OnInit, OnDestroy {
     }
 
     this.sessionTools = [
-      new GetTerminalLinesTool(this.frontend, this.terminalContext),
-      new RunShellCommandTool(this.terminal, this.terminalContext),
-      new CancelCommandTool(this.terminal),
+      new GetTerminalLinesTool(this.frontend, this.terminalContext, this.commandMonitor),
+      new RunShellCommandTool(this.terminal, this.commandMonitor),
+      new CancelCommandTool(this.terminal, this.commandMonitor),
       new AskUserTool((toolCallId, args, signal) =>
         this.requestUserAnswer(toolCallId, args, signal),
       ),
     ];
+
+    this.statusSubscription?.unsubscribe();
+    const monitor = this.commandMonitor.get(this.frontend);
+    if (monitor) {
+      this.statusSubscription = monitor.status$.subscribe((snapshot) => {
+        this.commandState = snapshot.state;
+        this.commandElapsedMs = snapshot.elapsedMs;
+        this.commandHasIntegration = snapshot.hasShellIntegration;
+      });
+    } else {
+      this.statusSubscription = null;
+    }
 
     this.chatSession = new LLMChatSession(
       endpoint,
@@ -1099,7 +1141,6 @@ export class AIPanelComponent implements OnInit, OnDestroy {
       command: this.getToolArg(args, "command"),
       riskLevel: this.getToolArg(args, "risk_level"),
       explanation: this.getToolArg(args, "explanation"),
-      estimatedRunTime: this.getNumericToolArg(args, "estimated_run_time"),
       question: this.getToolArg(args, "question"),
       choices: this.getStringArrayToolArg(args, "choices"),
     };
@@ -1200,20 +1241,6 @@ export class AIPanelComponent implements OnInit, OnDestroy {
     return summarizeUsage(usage);
   }
 
-  private getNumericToolArg(args: any, key: string): string | null {
-    const value = args?.[key];
-    if (typeof value === "number" && Number.isFinite(value)) {
-      return `${value} s`;
-    }
-
-    if (typeof value === "string" && value.trim().length > 0) {
-      const parsed = Number(value);
-      return Number.isFinite(parsed) ? `${parsed} s` : value.trim();
-    }
-
-    return null;
-  }
-
   private historyContentToText(content: LLMHistoryItem["content"]): string {
     if (typeof content === "string") {
       return content;
@@ -1287,6 +1314,7 @@ export class AIPanelComponent implements OnInit, OnDestroy {
       toolCall.status === "awaiting_approval" ||
       toolCall.status === "awaiting_user_input" ||
       toolCall.status === "awaiting_terminal_input" ||
+      toolCall.status === "still_running" ||
       toolCall.status === "executing"
         ? {
             ...toolCall,
@@ -1306,6 +1334,26 @@ export class AIPanelComponent implements OnInit, OnDestroy {
         toolCall.name === "run_shell_command" &&
         toolCall.status === "executing",
     );
+  }
+
+  /** Template label for the current command state badge. */
+  get commandStateLabel(): string {
+    switch (this.commandState) {
+      case "running":
+        return `Running (${this.commandElapsedLabel})`;
+      case "still_running":
+        return "Quiet (still running?)";
+      case "awaiting_input":
+        return "Waiting for input";
+      case "alt_screen":
+        return "TUI / pager";
+      case "daemon_ready":
+        return "Server ready";
+      case "context_changed":
+        return "Session changed";
+      default:
+        return "";
+    }
   }
 
   private isAbortError(error: unknown): boolean {

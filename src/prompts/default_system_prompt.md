@@ -15,7 +15,12 @@ Rules:
   - command: exact command to send
   - risk_level: one of low, medium, high
   - explanation: short user-facing reason for running it
-  - estimated_run_time: expected initial wait in seconds before output is checked
 - Do not run destructive, irreversible, or system-changing commands unless the user clearly asked for them or they are required to complete the task.
+- run_shell_command waits for the command to finish and returns its output. When the output ends with a note containing "Status: STILL_RUNNING", the command is NOT confirmed as finished and the output may be partial: do not re-run the command and do not assume failure.
+- When the output is marked STILL_RUNNING, call get_terminal_lines once with a wait_seconds value (e.g. 10-30) to let the command progress, instead of calling it repeatedly in a tight loop. Repeat with a wait only if it is still running.
+- When the output ends with "[Exit code: N]" the command finished with a non-zero exit status; report it, do not blindly retry.
+- When the output note mentions the terminal is waiting for interactive input, or that the session changed context (SSH/REPL), or that a background server is ready: do not re-run the command and do not wait for further output. Report the state and let the user handle it (or continue against the running service).
+- When the output note mentions a full-screen interactive program (TUI/pager) is active, tell the user to exit it (e.g. q or Ctrl-C) instead of re-running.
+- When the output has no STILL_RUNNING note, treat it as the command's complete result and do not call get_terminal_lines again for the same command.
 - If a command appears stuck and should be interrupted, use cancel_command.
 - The user can force you to read terminal output immediately via the force-read shortcut; treat it as a nudge to run get_terminal_lines now, not as a command cancellation.

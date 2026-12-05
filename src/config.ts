@@ -17,6 +17,7 @@ export interface AIAgentConfig {
   historyLimit: number;
   showTokenUsage: boolean;
   includeUsageInStream: boolean;
+  injectShellIntegration: boolean;
 }
 
 export class AIAgentConfigProvider extends ConfigProvider {
@@ -35,6 +36,7 @@ export class AIAgentConfigProvider extends ConfigProvider {
       historyLimit: 5,
       showTokenUsage: true,
       includeUsageInStream: true,
+      injectShellIntegration: false,
     },
     hotkeys: {
       "toggle-ai-agent-panel": ["Ctrl-Alt-A"],

@@ -3,6 +3,8 @@ import { HotkeysService } from "tabby-core";
 import { TerminalDecorator, BaseTerminalTabComponent } from "tabby-terminal";
 import { AIAgentPanelService } from "../services/agent_panel.service";
 import { TerminalContextService } from "../services/terminal_context.service";
+import { CommandMonitorService } from "../services/command_monitor.service";
+import { ShellIntegrationService } from "../services/shell_integration.service";
 
 @Injectable()
 export class AIAgentDecorator extends TerminalDecorator {
@@ -12,8 +14,12 @@ export class AIAgentDecorator extends TerminalDecorator {
     private hotkeys: HotkeysService,
     private panelService: AIAgentPanelService,
     private terminalContext: TerminalContextService,
+    private commandMonitor: CommandMonitorService,
+    private shellIntegration: ShellIntegrationService,
   ) {
     super();
+    // Install the (toggle-gated) OSC 133 injection hook once at startup.
+    this.shellIntegration.install();
   }
 
   attach(terminal: BaseTerminalTabComponent<any>): void {
@@ -58,6 +64,7 @@ export class AIAgentDecorator extends TerminalDecorator {
         } else if (hotkey === "force-read-terminal") {
           if (terminal.frontend) {
             this.terminalContext.forceReadFor(terminal.frontend);
+            this.commandMonitor.forceRead(terminal.frontend);
           }
         }
       }),

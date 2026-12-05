@@ -20,6 +20,7 @@ import { AISettingsTabProvider } from "./settings";
 // Services
 import { AIAgentPanelService } from "./services/agent_panel.service";
 import { TerminalContextService } from "./services/terminal_context.service";
+import { CommandMonitorService } from "./services/command_monitor.service";
 
 // Decorators
 import { AIAgentDecorator } from "./decorators/ai_agent.decorator";
@@ -61,6 +62,7 @@ import { StreamAppearDirective } from "./directives/stream_appear.directive";
 
     AIAgentPanelService,
     TerminalContextService,
+    CommandMonitorService,
   ],
   declarations: [
     AIPanelComponent,
