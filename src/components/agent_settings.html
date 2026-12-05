@@ -265,6 +265,77 @@
         </span>
       </label>
     </div>
+
+    <div class="input-wrap">
+      <label class="toggle-card">
+        <input
+          type="checkbox"
+          [ngModel]="config.store.aiAgent.showTokenUsage"
+          (ngModelChange)="saveShowTokenUsage($event)"
+        />
+        <span class="toggle-copy">
+          <span class="toggle-title">Show token usage and cost</span>
+          <span class="toggle-description">
+            Display a badge with the session token count and cost when the endpoint reports them.
+          </span>
+        </span>
+      </label>
+    </div>
+
+    <div class="input-wrap">
+      <label class="toggle-card">
+        <input
+          type="checkbox"
+          [ngModel]="config.store.aiAgent.injectShellIntegration"
+          (ngModelChange)="saveInjectShellIntegration($event)"
+        />
+        <span class="toggle-copy">
+          <span class="toggle-title">Inject shell integration (OSC 133)</span>
+          <span class="toggle-description">
+            Start new local shells with a non-destructive wrapper that reports exact command completion and exit codes. Your shell dotfiles are never modified. Takes effect for newly opened tabs; falls back to heuristics when unavailable.
+          </span>
+        </span>
+      </label>
+    </div>
+
+    <div class="input-wrap">
+      <label class="toggle-card">
+        <input
+          type="checkbox"
+          [ngModel]="config.store.aiAgent.includeUsageInStream"
+          (ngModelChange)="saveIncludeUsageInStream($event)"
+        />
+        <span class="toggle-copy">
+          <span class="toggle-title">Request usage from the endpoint</span>
+          <span class="toggle-description">
+            Send stream_options.include_usage so the endpoint returns token counts and cost. Disable if your endpoint rejects these parameters.
+          </span>
+        </span>
+      </label>
+    </div>
+
+    <div class="input-wrap">
+      <label class="input-label" for="ai-agent-history-limit">
+        Saved sessions to keep
+      </label>
+      <input
+        id="ai-agent-history-limit"
+        class="form-control"
+        type="number"
+        min="1"
+        max="50"
+        step="1"
+        [ngModel]="historyLimit"
+        (ngModelChange)="saveHistoryLimit($event)"
+      />
+      <div class="help-panel">
+        <div class="help-title">History retention</div>
+        <div>
+          The most recent sessions are kept on disk. When the limit is reached,
+          the oldest saved session is removed automatically. Default is 5.
+        </div>
+      </div>
+    </div>
   </section>
 
   <section class="settings-card">

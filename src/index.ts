@@ -20,6 +20,7 @@ import { AISettingsTabProvider } from "./settings";
 // Services
 import { AIAgentPanelService } from "./services/agent_panel.service";
 import { TerminalContextService } from "./services/terminal_context.service";
+import { CommandMonitorService } from "./services/command_monitor.service";
 
 // Decorators
 import { AIAgentDecorator } from "./decorators/ai_agent.decorator";
@@ -31,6 +32,9 @@ import { AIAgentSettingsComponent } from "./components/agent_settings";
 
 // Pipes
 import { AIMarkdownPipe } from "./pipes/ai_markdown.pipe";
+
+// Directives
+import { StreamAppearDirective } from "./directives/stream_appear.directive";
 
 /** @hidden */
 @NgModule({
@@ -58,8 +62,14 @@ import { AIMarkdownPipe } from "./pipes/ai_markdown.pipe";
 
     AIAgentPanelService,
     TerminalContextService,
+    CommandMonitorService,
   ],
-  declarations: [AIPanelComponent, AIAgentSettingsComponent, AIMarkdownPipe],
+  declarations: [
+    AIPanelComponent,
+    AIAgentSettingsComponent,
+    AIMarkdownPipe,
+    StreamAppearDirective,
+  ],
   exports: [AIPanelComponent],
 })
 // eslint-disable-next-line @typescript-eslint/no-extraneous-class

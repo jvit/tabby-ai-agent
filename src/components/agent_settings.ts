@@ -17,6 +17,8 @@ export class AIAgentSettingsComponent implements OnInit {
   additionalRequestParametersError: string | null = null;
   panelPosition: PanelPosition = "right";
   panelSizePercent = 40;
+  historyLimit = 5;
+  injectShellIntegration = false;
   endpointCheckpointStatus:
     | "idle"
     | "checking"
@@ -37,6 +39,9 @@ export class AIAgentSettingsComponent implements OnInit {
       this.config.store.aiAgent.additionalRequestParametersText;
     this.panelPosition = this.config.store.aiAgent.panelPosition ?? "right";
     this.panelSizePercent = this.config.store.aiAgent.panelSizePercent ?? 40;
+    this.historyLimit = this.config.store.aiAgent.historyLimit ?? 5;
+    this.injectShellIntegration =
+      this.config.store.aiAgent.injectShellIntegration ?? false;
   }
 
   async saveLLMEndpoint(value: string): Promise<void> {
@@ -110,6 +115,32 @@ export class AIAgentSettingsComponent implements OnInit {
     await this.config.save();
   }
 
+  async saveShowTokenUsage(value: boolean): Promise<void> {
+    this.config.store.aiAgent.showTokenUsage = value;
+    await this.config.save();
+  }
+
+  async saveIncludeUsageInStream(value: boolean): Promise<void> {
+    this.config.store.aiAgent.includeUsageInStream = value;
+    await this.config.save();
+  }
+
+  async saveHistoryLimit(value: number): Promise<void> {
+    const parsed = Number(value);
+    const clamped = Number.isFinite(parsed)
+      ? Math.max(1, Math.min(50, Math.round(parsed)))
+      : 5;
+    this.historyLimit = clamped;
+    this.config.store.aiAgent.historyLimit = clamped;
+    await this.config.save();
+  }
+
+  async saveInjectShellIntegration(value: boolean): Promise<void> {
+    this.injectShellIntegration = value;
+    this.config.store.aiAgent.injectShellIntegration = value;
+    await this.config.save();
+  }
+
   private ensureConfigDefaults(): void {
     this.config.store.aiAgent ??= {};
     this.config.store.aiAgent.llmEndpoint ??= "";
@@ -122,6 +153,10 @@ export class AIAgentSettingsComponent implements OnInit {
     this.config.store.aiAgent.panelPosition ??= "right";
     this.config.store.aiAgent.panelSizePercent ??= 40;
     this.config.store.aiAgent.hideTerminalOutput ??= false;
+    this.config.store.aiAgent.historyLimit ??= 5;
+    this.config.store.aiAgent.showTokenUsage ??= true;
+    this.config.store.aiAgent.includeUsageInStream ??= true;
+    this.config.store.aiAgent.injectShellIntegration ??= false;
   }
 
   private normalizeEndpoint(value: string): string {

@@ -5,6 +5,7 @@ import {
   buildCheckpointRequestBody,
   normalizeOpenAIBaseUrl,
 } from "./llm_endpoint";
+import { TokenUsage } from "./pricing";
 
 export interface LLMHistoryItem {
   role: "system" | "user" | "assistant" | "tool" | "reasoning";
@@ -78,6 +79,8 @@ export class LLMChatSession {
   private apiToken: string;
   private model: string;
   private extraParameters: Record<string, any> = {};
+  private includeUsage = false;
+  private lastUsage: TokenUsage | null = null;
   toolCalls: { name: string; args: any; output: string }[] = [];
   tools: Tool[];
   toolSchema: any[];
@@ -90,11 +93,13 @@ export class LLMChatSession {
     model = "default",
     extraParameters?: Record<string, any>,
     history?: LLMHistoryItem[],
+    includeUsage = false,
   ) {
     this.baseUrl = normalizeOpenAIBaseUrl(baseUrl);
     this.apiToken = apiToken?.trim() ?? "";
     this.model = model.trim() || "default";
     this.extraParameters = extraParameters || {};
+    this.includeUsage = includeUsage;
     this.tools = tools;
     this.toolSchema = buildToolSchema(this.tools || []);
 
@@ -130,6 +135,7 @@ export class LLMChatSession {
       reason: "tool_calls" | "stop",
       timings: LlamaCppTimings,
     ) => Promise<void>;
+    onUsage?: (usage: TokenUsage) => Promise<void> | void;
     onPushHistory?: (message: LLMHistoryItem, index: number) => Promise<void>;
     onToolError?: (
       toolCallId: string,
@@ -185,6 +191,12 @@ export class LLMChatSession {
           messages: this.history.filter((h) => h.role !== "reasoning"),
           stream: true,
           tools: this.toolSchema,
+          ...(this.includeUsage
+            ? {
+                stream_options: { include_usage: true },
+                usage: { include: true },
+              }
+            : {}),
           ...this.extraParameters,
         }),
       });
@@ -199,6 +211,7 @@ export class LLMChatSession {
       const requestedToolCalls: Record<number, ToolCallAccumulator> = {};
       let finishReason: "tool_calls" | "stop" | null = null;
       let lastStdoutWasReasoning = false;
+      let requestUsage: TokenUsage | null = null;
       while (true) {
         this.throwIfAborted(options.signal);
         const { done, value } = await reader.read();
@@ -210,6 +223,10 @@ export class LLMChatSession {
           if (data === "[DONE]") continue;
           try {
             const parsed = JSON.parse(data);
+            const parsedUsage = extractTokenUsage(parsed.usage);
+            if (parsedUsage) {
+              requestUsage = parsedUsage;
+            }
             const choice = parsed.choices?.[0];
             if (!choice) continue;
             if (choice.finish_reason) {
@@ -270,6 +287,13 @@ export class LLMChatSession {
 
       if (fullReasoning)
         await pushHistory({ role: "reasoning", content: fullReasoning });
+
+      if (requestUsage) {
+        this.lastUsage = requestUsage;
+        if (options.onUsage) {
+          await options.onUsage(requestUsage);
+        }
+      }
 
       if (finishReason === "tool_calls") {
         // Snapshot history length before pushing the assistant tool_calls message.
@@ -440,6 +464,15 @@ export class LLMChatSession {
   getHistory(): LLMHistoryItem[] {
     return structuredClone(this.history);
   }
+  /** Token usage reported for the most recent request, if any. */
+  getLastUsage(): TokenUsage | null {
+    return this.lastUsage;
+  }
+  /** Replaces the conversation history in place, keeping the system prompt. */
+  setHistory(items: LLMHistoryItem[]): void {
+    const system = this.history.filter((h) => h.role === "system");
+    this.history = [...system, ...items];
+  }
 
   private throwIfAborted(signal?: AbortSignal): void {
     if (signal?.aborted) {
@@ -502,4 +535,54 @@ interface LlamaCppTimings {
   predicted_ms: number;
   predicted_per_token_ms: number;
   predicted_per_second: number;
+}
+
+/**
+ * Maps a raw OpenAI-style `usage` object (with the optional non-standard
+ * `cost` extension from OpenRouter / RouterAI gateways) into a TokenUsage.
+ * Returns null when the object carries no usable counters.
+ */
+function extractTokenUsage(raw: any): TokenUsage | null {
+  if (!raw || typeof raw !== "object") {
+    return null;
+  }
+
+  const promptTokens = toFiniteNumber(raw.prompt_tokens);
+  const completionTokens = toFiniteNumber(raw.completion_tokens);
+  const totalTokens = toFiniteNumber(raw.total_tokens);
+  if (promptTokens === null && completionTokens === null && totalTokens === null) {
+    return null;
+  }
+
+  const prompt = promptTokens ?? 0;
+  const completion = completionTokens ?? 0;
+  const cached = toFiniteNumber(raw.prompt_tokens_details?.cached_tokens);
+  const cost = toFiniteNumber(raw.cost);
+  const currency =
+    typeof raw.currency === "string" && raw.currency.trim()
+      ? raw.currency.trim()
+      : typeof raw.cost_details?.currency === "string" &&
+        raw.cost_details.currency.trim()
+      ? raw.cost_details.currency.trim()
+      : undefined;
+
+  return {
+    promptTokens: prompt,
+    completionTokens: completion,
+    totalTokens: totalTokens ?? prompt + completion,
+    ...(cached !== null ? { cachedTokens: cached } : {}),
+    ...(cost !== null ? { cost } : {}),
+    ...(currency ? { currency } : {}),
+  };
+}
+
+function toFiniteNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
 }

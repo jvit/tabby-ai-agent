@@ -4,33 +4,121 @@
   (mousedown)="$event.stopPropagation()"
   (keydown)="handleContainerKeydown($event)"
 >
-  <div class="header">
+  <div class="context-bar">
     <div class="title">
       <i class="fas fa-robot me-2"></i>
       <span>AI Agent</span>
     </div>
-    <div class="header-actions ms-auto">
-      <button class="btn btn-link btn-sm" type="button" (click)="clearChat()">
-        Clear <span class="kbd-hint">{{ getHotkeyLabel('clear-ai-agent-chat') }}</span>
-      </button>
-      <button class="btn btn-link btn-sm" type="button" (click)="closed.emit()">
-        Close
-      </button>
-    </div>
-  </div>
-
-  <div class="context-bar">
     <span
       class="endpoint-pill"
       [class.ready]="endpointConfigured"
       [class.missing]="!endpointConfigured"
     >
       {{ endpointConfigured ? "Endpoint ready" : "Endpoint missing" }}
+      <div class="endpoint-tooltip">
+        <div class="endpoint-tooltip-row">
+          <strong>Base URL:</strong>
+          <span>{{ config.store.aiAgent.llmEndpoint || "not configured" }}</span>
+        </div>
+        <div class="endpoint-tooltip-row">
+          <strong>Model:</strong>
+          <span>{{ config.store.aiAgent.model || "default" }}</span>
+        </div>
+      </div>
     </span>
-    <span class="endpoint-text text-muted">
-      {{ endpointConfigured ? config.store.aiAgent.llmEndpoint : "Configure
-      aiAgent.llmEndpoint in plugin settings." }}
+    <span class="usage-pill" *ngIf="showTokenUsage">
+      {{ usageSummary }}
+      <div class="usage-tooltip">
+        <div class="usage-tooltip-row">
+          <strong>Prompt:</strong>
+          <span>{{ formatTokens(sessionUsage.promptTokens) }} tokens</span>
+        </div>
+        <div class="usage-tooltip-row">
+          <strong>Completion:</strong>
+          <span>{{ formatTokens(sessionUsage.completionTokens) }} tokens</span>
+        </div>
+        <div class="usage-tooltip-row">
+          <strong>Cached:</strong>
+          <span>{{ formatTokens(sessionUsage.cachedTokens) }} tokens</span>
+        </div>
+        <div class="usage-tooltip-row">
+          <strong>Total:</strong>
+          <span>{{ formatTokens(sessionUsage.totalTokens) }} tokens</span>
+        </div>
+        <div class="usage-tooltip-row">
+          <strong>Cost:</strong>
+          <span *ngIf="sessionUsage.hasCost">
+            {{ formatCost(sessionUsage.totalCost) }}
+          </span>
+          <span *ngIf="!sessionUsage.hasCost">not reported</span>
+        </div>
+      </div>
     </span>
+    <span
+      class="command-pill"
+      [class.visible]="commandActive"
+      [attr.data-state]="commandState"
+    >
+      <span class="command-pill-dot"></span>
+      <span class="command-pill-text">{{ commandStateLabel }}</span>
+      <span class="command-pill-hint" *ngIf="!commandHasIntegration">
+        heuristics (no exit code)
+      </span>
+    </span>
+    <div class="header-actions">
+      <label class="tip">
+        <button class="btn btn-link btn-sm icon-btn" type="button" (click)="clearChat()">
+          <i class="fas fa-eraser"></i>
+        </button>
+        <span class="tip-text">
+          Clear
+          <span class="tip-kbd">{{ getHotkeyLabel('clear-ai-agent-chat') }}</span>
+        </span>
+      </label>
+      <div class="history-menu" #historyMenu *ngIf="historyAvailable">
+        <label class="tip">
+          <button
+            class="btn btn-link btn-sm icon-btn"
+            type="button"
+            [class.active]="historyOpen"
+            (click)="toggleHistory()"
+          >
+            <i class="fas fa-history"></i>
+          </button>
+          <span class="tip-text">History</span>
+        </label>
+        <div class="history-dropdown" *ngIf="historyOpen">
+          <div class="history-empty" *ngIf="!historySessions.length">
+            No saved sessions
+          </div>
+          <div class="history-error" *ngIf="historyError">{{ historyError }}</div>
+          <button
+            class="history-item"
+            type="button"
+            *ngFor="let session of historySessions; trackBy: trackHistorySession"
+            (click)="openHistorySession(session.id)"
+          >
+            <span class="history-item-title">
+              <span class="history-item-badge" *ngIf="isCurrentSession(session.id)">Current</span>
+              {{ session.title }}
+            </span>
+            <span class="history-item-meta">
+              {{ formatSessionDate(session.updatedAt) }} ·
+              {{ session.messageCount }} messages
+              <ng-container *ngIf="formatSessionUsage(session.usage)">
+                · {{ formatSessionUsage(session.usage) }}
+              </ng-container>
+            </span>
+          </button>
+        </div>
+      </div>
+      <label class="tip">
+        <button class="btn btn-link btn-sm icon-btn" type="button" (click)="closed.emit()">
+          <i class="fas fa-times"></i>
+        </button>
+        <span class="tip-text">Close</span>
+      </label>
+    </div>
   </div>
 
   <div #messagesContainer class="messages" (scroll)="onMessagesScroll()">
@@ -46,25 +134,137 @@
       </ul>
     </div>
 
+    <ng-container
+      *ngFor="let message of messages; trackBy: trackMessage"
+      [ngTemplateOutlet]="chatMessageTpl"
+      [ngTemplateOutletContext]="{ $implicit: message, sourceToolCalls: toolCalls }"
+    ></ng-container>
+  </div>
+
+  <div class="composer-error" *ngIf="lastError">{{ lastError }}</div>
+
+  <div class="input-area">
+    <textarea
+      #promptInput
+      class="form-control ai-input"
+      [(ngModel)]="draftPrompt"
+      [disabled]="sending || !endpointConfigured"
+      rows="1"
+      placeholder="Send a prompt. Shift+Enter for a new line."
+      (input)="autoResizeTextarea()"
+      (keydown)="handleComposerKeydown($event)"
+    ></textarea>
+      <button
+        *ngIf="sending; else sendButton"
+        class="btn btn-outline-danger send-btn"
+        type="button"
+        (click)="stopCurrentResponse()"
+      >
+        Stop
+        <small class="kbd-hint">{{ getHotkeyLabel('stop-ai-agent-response') }}</small>
+      </button>
+      <button
+        *ngIf="hasExecutingShellCommand"
+        class="btn btn-outline-secondary force-read-btn"
+        type="button"
+        title="Read the current terminal output immediately"
+        (click)="forceReadNow()"
+      >
+        Read output now
+        <small class="kbd-hint">{{ getHotkeyLabel('force-read-terminal') }}</small>
+      </button>
+    <ng-template #sendButton>
+      <button
+        class="btn btn-primary send-btn"
+        type="button"
+        [disabled]="!canSend"
+        (click)="sendMessage()"
+      >
+        Send
+      </button>
+    </ng-template>
+  </div>
+
+  <div class="history-viewer-overlay" *ngIf="historyViewerOpen">
+    <div class="history-viewer">
+      <div class="history-viewer-header">
+        <div class="history-viewer-title">
+          <i class="fas fa-history me-2"></i>
+          <span>{{ historyViewerSession?.title }}</span>
+        </div>
+        <div class="history-viewer-meta" *ngIf="historyViewerSession">
+          {{ formatSessionDate(historyViewerSession.updatedAt) }} ·
+          {{ historyViewerSession.messageCount }} messages
+          <ng-container *ngIf="formatSessionUsage(historyViewerSession.usage)">
+            · {{ formatSessionUsage(historyViewerSession.usage) }}
+          </ng-container>
+        </div>
+        <button
+          class="btn btn-link btn-sm history-viewer-close"
+          type="button"
+          (click)="closeHistoryViewer()"
+        >
+          <i class="fas fa-times"></i>
+        </button>
+      </div>
+
+      <div #historyMessagesContainer class="history-viewer-messages">
+        <ng-container
+          *ngFor="let message of historyViewerMessages; trackBy: trackHistoryMessage"
+          [ngTemplateOutlet]="chatMessageTpl"
+          [ngTemplateOutletContext]="{ $implicit: message, sourceToolCalls: historyViewerToolCalls, isPreview: true }"
+        ></ng-container>
+      </div>
+
+      <div class="history-viewer-actions">
+        <button
+          class="btn btn-primary btn-sm"
+          type="button"
+          (click)="restoreHistorySession()"
+        >
+          Restore
+        </button>
+        <button
+          class="btn btn-outline-danger btn-sm"
+          type="button"
+          (click)="deleteHistorySession()"
+        >
+          Delete
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <ng-template #chatMessageTpl let-message let-sourceToolCalls="sourceToolCalls" let-isPreview="isPreview">
     <div
       class="message"
-      *ngFor="let message of messages; trackBy: trackMessage"
       [class.user]="message.role === 'user'"
       [class.assistant]="message.role === 'assistant'"
       [class.reasoning]="message.role === 'reasoning'"
       [class.collapsed]="message.collapsed"
       [class.tool]="message.role === 'tool'"
+      [class.streaming]="message.streaming"
     >
       <span class="message-avatar" *ngIf="message.role === 'user' || message.role === 'assistant'">
-        <i class="fas" [class.fa-user]="message.role === 'user'" [class.fa-robot]="message.role === 'assistant'"></i>
+        <i class="fas fa-user" *ngIf="message.role === 'user'"></i>
+        <i class="fas fa-robot" *ngIf="message.role === 'assistant'"></i>
+        <button
+          class="message-copy-btn"
+          type="button"
+          title="Copy"
+          *ngIf="message.content"
+          (click)="copyMessage(message)"
+        >
+          <i class="fas fa-copy"></i>
+        </button>
       </span>
-      <div class="message-body">
+      <div class="message-bubble">
       <div class="message-header" *ngIf="message.role === 'reasoning' || message.role === 'tool' || message.streaming">
         <button
           *ngIf="message.role === 'reasoning'"
           class="reasoning-toggle"
           type="button"
-          (click)="toggleMessageCollapsed(message.id)"
+          (click)="toggleMessageCollapsed(message.id, isPreview)"
           [attr.aria-expanded]="!message.collapsed"
         >
           <i
@@ -80,11 +280,12 @@
         </span>
       </div>
 
-      <div class="message-content" *ngIf="!message.collapsed">
+      <div class="message-content" *ngIf="!message.collapsed" [class.bare]="message.role === 'reasoning' || message.role === 'tool'">
         <div
           class="markdown-content"
           *ngIf="message.role === 'assistant' || message.role === 'user'; else nonMarkdownText"
           [innerHTML]="message.content | aiMarkdown"
+          [appStreamAppear]="!!message.streaming && message.role === 'assistant'"
         ></div>
         <ng-template #nonMarkdownText>
           <pre
@@ -99,16 +300,17 @@
 
         <div
           class="tool-calls"
-          *ngIf="message.role === 'assistant' && getToolCalls(message.toolCallIds).length"
+          *ngIf="message.role === 'assistant' && getToolCalls(message.toolCallIds, sourceToolCalls).length"
         >
           <div
             class="tool-call-card"
-            *ngFor="let toolCall of getToolCalls(message.toolCallIds); trackBy: trackToolCall"
+            *ngFor="let toolCall of getToolCalls(message.toolCallIds, sourceToolCalls); trackBy: trackToolCall"
             [class.awaiting-approval]="toolCall.status === 'awaiting_approval'"
             [class.awaiting-user-input]="toolCall.status === 'awaiting_user_input'"
             [class.awaiting-terminal-input]="toolCall.status === 'awaiting_terminal_input'"
             [class.executing]="toolCall.status === 'executing'"
             [class.blocked]="toolCall.status === 'blocked'"
+            [class.still-running]="toolCall.status === 'still_running'"
             [class.completed]="toolCall.status === 'completed'"
             [class.error]="toolCall.status === 'error'"
           >
@@ -121,16 +323,13 @@
             >
             <div
               class="tool-call-meta"
-              *ngIf="toolCall.riskLevel || toolCall.estimatedRunTime || toolCall.explanation"
+              *ngIf="toolCall.riskLevel || toolCall.explanation"
             >
               <div
                 class="risk-badge"
                 [attr.data-risk]="toolCall.riskLevel || 'unknown'"
               >
                 Risk: {{ toolCall.riskLevel || "unknown" }}
-              </div>
-              <div class="tool-explanation" *ngIf="toolCall.estimatedRunTime">
-                Estimated runtime: {{ toolCall.estimatedRunTime }}
               </div>
               <div class="tool-explanation" *ngIf="toolCall.explanation">
                 {{ toolCall.explanation }}
@@ -198,7 +397,7 @@
               </ng-template>
             </div>
             <div class="tool-result-accordion" *ngIf="hideTerminalOutput && toolCall.output && toolCall.name !== 'ask_user'; else plainToolOutput">
-              <button class="tool-result-toggle" type="button" (click)="toggleToolCallOutputCollapsed(toolCall.id)">
+              <button class="tool-result-toggle" type="button" (click)="toggleToolCallOutputCollapsed(toolCall.id, isPreview)">
                 <i class="fas" [class.fa-chevron-right]="toolCall.outputCollapsed" [class.fa-chevron-down]="!toolCall.outputCollapsed"></i>
                 <span>Terminal output ({{ toolCall.output.split('\n').length }} lines)</span>
               </button>
@@ -221,49 +420,5 @@
       </div>
       </div>
     </div>
-  </div>
-
-  <div class="composer-error" *ngIf="lastError">{{ lastError }}</div>
-
-  <div class="input-area">
-    <textarea
-      #promptInput
-      class="form-control ai-input"
-      [(ngModel)]="draftPrompt"
-      [disabled]="sending || !endpointConfigured"
-      rows="1"
-      placeholder="Send a prompt. Shift+Enter for a new line."
-      (input)="autoResizeTextarea()"
-      (keydown)="handleComposerKeydown($event)"
-    ></textarea>
-      <button
-        *ngIf="sending; else sendButton"
-        class="btn btn-outline-danger send-btn"
-        type="button"
-        (click)="stopCurrentResponse()"
-      >
-        Stop
-        <small class="kbd-hint">{{ getHotkeyLabel('stop-ai-agent-response') }}</small>
-      </button>
-      <button
-        *ngIf="hasExecutingShellCommand"
-        class="btn btn-outline-secondary force-read-btn"
-        type="button"
-        title="Read the current terminal output immediately"
-        (click)="forceReadNow()"
-      >
-        Read output now
-        <small class="kbd-hint">{{ getHotkeyLabel('force-read-terminal') }}</small>
-      </button>
-    <ng-template #sendButton>
-      <button
-        class="btn btn-primary send-btn"
-        type="button"
-        [disabled]="!canSend"
-        (click)="sendMessage()"
-      >
-        Send
-      </button>
-    </ng-template>
-  </div>
+  </ng-template>
 </div>
